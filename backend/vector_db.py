@@ -91,7 +91,8 @@ def upload_chunks(chunks, batch_size=64):
             vector=embeddings[i].tolist(),
             payload={
                 "text": chunk["text"],
-                "source": chunk["source"]
+                "source": chunk["source"],
+                "chunk_type": chunk.get("chunk_type", "general")
             }
         )
         points.append(point)
