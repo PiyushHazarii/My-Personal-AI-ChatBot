@@ -32,8 +32,8 @@ Piyush AI/
 │   │   ├── Piyush-Resume.pdf                         # Verified professional resume
 │   │   └── piyush_github_portfolio_knowledge_base.txt # Repositories & project details
 │   ├── config.py                                     # Environment & configuration settings
-│   ├── document_loader.py                            # PDF/TXT extraction, text cleaning & chunking
-│   ├── vector_db.py                                  # Qdrant client & SentenceTransformer management
+│   ├── document_loader.py                            # PDF/DOCX/TXT extraction, cleaning & document-specific chunking
+│   ├── vector_db.py                                  # Qdrant client, embeddings & chunk_type payload storage
 │   ├── rag.py                                        # Strict boundary enforcement & LLM generation
 │   ├── ingest.py                                     # Standalone ingestion pipeline runner
 │   ├── main.py                                       # FastAPI server endpoints (/health, /chat, /ingest)
@@ -67,7 +67,23 @@ Piyush AI strictly respects the following domain boundaries:
 
 ---
 
-## 4. Complete Execution Flow (Step-by-Step)
+## 4. Document Chunking Strategies
+
+Instead of using a single fixed-size splitter for every file, `backend/document_loader.py` routes each document through `chunk_document()` to apply a **document-specific chunking strategy** and tags every chunk with a `chunk_type` metadata field stored in Qdrant (`backend/vector_db.py`):
+
+| Document / Pattern | Strategy (`chunk_type`) | How It Works |
+|---|---|---|
+| **Marksheets & Certificates** (`10th`, `12th`, `marksheet`, `certificate`) | **Single Structured Chunk** (`single_structured_chunk`) | Keeps the entire marksheet intact as one chunk so subject-wise marks, grades, and totals are never split apart. |
+| **Resume** (`resume`) — *Profile, Education, Certificates* | **Section-Based** (`section_based`) | Splits by resume headings (`Education`, `Certificates`, etc.) into dedicated section chunks. |
+| **Resume** (`resume`) — *Skills* | **Category-Based** (`category_based`) | Merges wrapped PDF bullets and creates one chunk per skill category (`Technical Skills - <Category>:`). |
+| **Resume** (`resume`) — *Experience* | **Experience-Based** (`experience_based`) | Creates one chunk per job or internship entry (`Work Experience:`). |
+| **Resume** (`resume`) — *Projects* | **Project-Based** (`project_based`) | Creates one chunk per project (`Project:`). |
+| **GitHub Portfolio** (`github`, `portfolio`) | **Heading + Semantic** (`heading_semantic`) | Splits on major `====` section dividers; keeps sections `<= 900` chars intact, or splits by paragraphs while prepending the section heading to every chunk. |
+| **Other Documents** (fallback `.pdf`, `.docx`, `.txt`) | **Generic Overlapping** (`generic`) | Paragraph-based chunking (`chunk_size=600`) with a 15-word overlap prefix between consecutive chunks. |
+
+---
+
+## 5. Complete Execution Flow (Step-by-Step)
 
 ```
 [User Question]
@@ -100,7 +116,7 @@ Piyush AI strictly respects the following domain boundaries:
 
 ---
 
-## 5. How to Run the Application
+## 6. How to Run the Application
 
 ### Prerequisites
 - Python 3.10+
@@ -128,14 +144,14 @@ cd "D:\Piyush_AI_Engineer\Piyush AI"
 python -m backend.ingest
 ```
 
-Expected output:
+Expected output (`103` total chunks with document-specific strategies):
 ```text
-Total chunks extracted across all documents: 162
-- 10th Marksheet.txt (CBSE 10th Marksheet): 3 chunks
-- 12th Marksheet.txt (CBSE 12th Marksheet): 4 chunks
-- Piyush-Resume.pdf (Professional Resume): 6 chunks
-- piyush_github_portfolio_knowledge_base.txt: 149 chunks
-INGESTION COMPLETE: 162 points stored in Qdrant!
+Total chunks extracted: 103
+- 10th Marksheet.txt (single_structured_chunk): 1 chunk
+- 12th Marksheet.txt (single_structured_chunk): 1 chunk
+- Piyush-Resume.pdf (section_based, category_based, experience_based, project_based): 13 chunks
+- piyush_github_portfolio_knowledge_base.txt (heading_semantic): 88 chunks
+INGESTION COMPLETE: 103 points stored in Qdrant!
 ```
 
 ---
@@ -167,7 +183,7 @@ The frontend will run at:
 
 ---
 
-## 6. API Reference
+## 7. API Reference
 
 ### 1. `GET /health`
 Verifies backend status, Qdrant connectivity, and indexed point count.
@@ -179,7 +195,7 @@ Verifies backend status, Qdrant connectivity, and indexed point count.
   "service": "Piyush AI Backend",
   "qdrant_status": "connected",
   "collection": "piyush_ai_knowledge",
-  "indexed_points": 162,
+  "indexed_points": 103,
   "embedding_model": "all-MiniLM-L6-v2",
   "llm_model": "openai/gpt-oss-120b"
 }
